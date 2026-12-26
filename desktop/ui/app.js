@@ -24,6 +24,7 @@ let state = loadJson(CACHE_KEY, {
   etag: '',
   tasks: [],
   notifications: [],
+  widgets: [],
 });
 
 let offlineQueue = loadArray(QUEUE_KEY);
@@ -142,6 +143,7 @@ async function syncNow() {
     state.etag = res.headers.get('ETag') || data.etag || '';
     state.tasks = data.tasks || [];
     state.notifications = data.notifications || [];
+    state.widgets = data.widgets || [];
     if (data.hud) {
       hud.opacity = data.hud.opacity ?? hud.opacity;
       hud.pin_mode = data.hud.pin_mode ?? hud.pin_mode;
@@ -288,6 +290,34 @@ function render() {
         </div>
       `;
     }).join('');
+  }
+
+  const widgetStrip = document.getElementById('widget-strip');
+  if (widgetStrip) {
+    const widgets = state.widgets || [];
+    if (!widgets.length) {
+      widgetStrip.classList.add('hidden');
+    } else {
+      widgetStrip.classList.remove('hidden');
+      widgetStrip.innerHTML = widgets.map(w => {
+        const d = w.data || {};
+        if (w.widget_type === 'weather' && d.temp_c != null) {
+          return `<div class="widget-chip">🌤 <strong>${escapeHtml(d.city)}</strong> ${d.temp_c}°C</div>`;
+        }
+        if (w.widget_type === 'crypto' && d.price_usd != null) {
+          const sign = (d.change_24h ?? 0) >= 0 ? '+' : '';
+          return `<div class="widget-chip">₿ <strong>${escapeHtml(d.symbol)}</strong> $${Number(d.price_usd).toLocaleString()} (${sign}${d.change_24h ?? 0}%)</div>`;
+        }
+        if (w.widget_type === 'currency' && d.rate != null) {
+          return `<div class="widget-chip">💱 <strong>${escapeHtml(d.pair)}</strong> ${d.rate}</div>`;
+        }
+        if (w.widget_type === 'custom_json' && d.value) {
+          return `<div class="widget-chip">📌 <strong>${escapeHtml(d.label || 'Focus')}:</strong> ${escapeHtml(d.value)}</div>`;
+        }
+        return '';
+      }).filter(Boolean).join('');
+      if (!widgetStrip.innerHTML) widgetStrip.classList.add('hidden');
+    }
   }
 
   const notifSection = document.getElementById('notif-section');

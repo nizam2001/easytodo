@@ -1,0 +1,10 @@
+# .antigravityignore
+node_modules/
+dist/
+build/
+target/
+.git/
+*.png
+*.jpg
+*.svg
+*.map

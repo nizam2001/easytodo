@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EasyFIE To-Do Overlay</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="hud" class="hud">
+    <!-- Draggable Top Bar -->
+    <header class="hud-header" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
+        <span class="brand-dot">E</span>
+        <span class="brand-name">EasyFIE To-Do</span>
+      </div>
+      <div class="hud-actions">
+        <span id="sync-badge" class="sync-badge">Idle</span>
+        <button id="btn-sync" class="icon-btn" title="Sync now">↻</button>
+        <button id="btn-settings" class="icon-btn" title="Connection settings">⚙</button>
+      </div>
+    </header>
+
+    <!-- Pairing / Settings Drawer -->
+    <section id="settings-panel" class="settings-panel hidden">
+      <label class="field-label">EasyFIE API Base URL</label>
+      <input id="input-api" type="url" class="field-input" placeholder="http://easyfie-new.test/api/v1/todo" />
+      <label class="field-label">Pairing Token (from EasyFIE /todo)</label>
+      <input id="input-token" type="password" class="field-input" placeholder="Paste Sanctum pairing token..." />
+      <div class="settings-row">
+        <button id="btn-save-settings" class="btn-primary">Save & Connect</button>
+      </div>
+    </section>
+
+    <!-- Quick Add -->
+    <form id="add-form" class="add-form">
+      <input id="new-task-input" type="text" class="add-input" placeholder="+ Quick task (Enter)..." maxlength="255" />
+      <button type="submit" class="btn-add">Add</button>
+    </form>
+
+    <!-- Tasks List (Right-click to Mark Done / Priority / Delete) -->
+    <main class="task-section">
+      <div class="section-head">
+        <span>Tasks</span>
+        <span id="progress-label" class="progress-label">0/0</span>
+      </div>
+      <div id="task-list" class="task-list"></div>
+    </main>
+
+    <!-- Unread Notifications -->
+    <section id="notif-section" class="notif-section hidden">
+      <div class="section-head">
+        <span>Notifications</span>
+        <button id="btn-clear-notifs" class="link-btn">Clear</button>
+      </div>
+      <div id="notif-list" class="notif-list"></div>
+    </section>
+  </div>
+
+  <!-- Custom Right-Click Context Menu -->
+  <div id="ctx-menu" class="ctx-menu hidden">
+    <button data-action="toggle" id="ctx-toggle-label">Mark as Done</button>
+    <button data-action="priority">Toggle Priority</button>
+    <hr />
+    <button data-action="delete" class="danger">Delete Task</button>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

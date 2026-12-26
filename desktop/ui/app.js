@@ -278,6 +278,9 @@ function render() {
     list.innerHTML = `<div style="color:#94a3b8;font-size:12px;padding:12px 4px;">No tasks yet. Add one above or connect EasyFIE.</div>`;
   } else {
     list.innerHTML = state.tasks.map(t => {
+      const src = t.source_url
+        ? `<a class="source-chip" href="${escapeHtml(t.source_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Chat ↗</a>`
+        : '';
       const due = t.due_date ? `<span class="due-chip">${escapeHtml(String(t.due_date).slice(5, 10))}</span>` : '';
       const star = t.priority === 1 && !t.is_done ? '<span class="star">★</span>' : '';
       return `
@@ -286,7 +289,7 @@ function render() {
             <span class="task-check">${t.is_done ? '✓' : ''}</span>
             <span class="task-title">${escapeHtml(t.title)}</span>
           </div>
-          <div class="task-meta">${due}${star}</div>
+          <div class="task-meta">${src}${due}${star}</div>
         </div>
       `;
     }).join('');

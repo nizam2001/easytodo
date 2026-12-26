@@ -16,17 +16,33 @@
       </div>
       <div class="hud-actions">
         <span id="sync-badge" class="sync-badge">Idle</span>
+        <button id="btn-privacy" class="icon-btn" title="Privacy Mode (Blur)">👁</button>
+        <button id="btn-pin" class="icon-btn" title="Pin Mode: Desktop / Always on Top">📌</button>
         <button id="btn-sync" class="icon-btn" title="Sync now">↻</button>
-        <button id="btn-settings" class="icon-btn" title="Connection settings">⚙</button>
+        <button id="btn-settings" class="icon-btn" title="Overlay & Connection Settings">⚙</button>
       </div>
     </header>
 
-    <!-- Pairing / Settings Drawer -->
+    <!-- Pairing / HUD Settings Drawer -->
     <section id="settings-panel" class="settings-panel hidden">
       <label class="field-label">EasyFIE API Base URL</label>
-      <input id="input-api" type="url" class="field-input" placeholder="http://easyfie-new.test/api/v1/todo" />
+      <input id="input-api" type="url" class="field-input" placeholder="https://easyfie.com/api/v1/todo" />
       <label class="field-label">Pairing Token (from EasyFIE /todo)</label>
       <input id="input-token" type="password" class="field-input" placeholder="Paste Sanctum pairing token..." />
+
+      <div class="hud-control-row">
+        <label class="field-label" for="input-opacity">Opacity (<span id="opacity-val">80%</span>)</label>
+        <input id="input-opacity" type="range" min="0.35" max="0.95" step="0.05" value="0.80" class="range-input" />
+      </div>
+
+      <div class="hud-control-row">
+        <label class="field-label" for="select-pin">Window Pin</label>
+        <select id="select-pin" class="field-input compact">
+          <option value="desktop">Desktop (Bottom)</option>
+          <option value="top">Always on Top</option>
+        </select>
+      </div>
+
       <div class="settings-row">
         <button id="btn-save-settings" class="btn-primary">Save & Connect</button>
       </div>
@@ -34,11 +50,11 @@
 
     <!-- Quick Add -->
     <form id="add-form" class="add-form">
-      <input id="new-task-input" type="text" class="add-input" placeholder="+ Quick task (Enter)..." maxlength="255" />
+      <input id="new-task-input" type="text" class="add-input" placeholder="+ Quick task (Ctrl+Shift+Space)..." maxlength="255" />
       <button type="submit" class="btn-add">Add</button>
     </form>
 
-    <!-- Tasks List (Right-click to Mark Done / Priority / Delete) -->
+    <!-- Tasks List (Right-click to Mark Done / Priority / Tomorrow / Delete) -->
     <main class="task-section">
       <div class="section-head">
         <span>Tasks</span>
@@ -61,6 +77,7 @@
   <div id="ctx-menu" class="ctx-menu hidden">
     <button data-action="toggle" id="ctx-toggle-label">Mark as Done</button>
     <button data-action="priority">Toggle Priority</button>
+    <button data-action="tomorrow">Move to Tomorrow</button>
     <hr />
     <button data-action="delete" class="danger">Delete Task</button>
   </div>

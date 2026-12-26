@@ -1,13 +1,23 @@
-// EasyFIE To-Do Ultra-Lightweight Desktop Overlay Client
-// 5-minute ETag 304 polling + Instant Optimistic Right-Click Writes
+// EasyFIE To-Do Ultra-Lightweight Desktop Overlay Client (v0.2.0)
+// 5-min ETag 304 polling + Instant Optimistic Writes + Offline Queue + HUD Sync
 
 const STORAGE_KEY = 'easytodo_config_v1';
 const CACHE_KEY = 'easytodo_cache_v1';
+const QUEUE_KEY = 'easytodo_queue_v1';
+const HUD_KEY = 'easytodo_hud_v1';
+const DEFAULT_API = 'https://easyfie.com/api/v1/todo';
 const SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 let config = loadJson(STORAGE_KEY, {
-  apiBase: 'http://easyfie-new.test/api/v1/todo',
+  apiBase: DEFAULT_API,
   token: '',
+});
+
+let hud = loadJson(HUD_KEY, {
+  opacity: 0.80,
+  pin_mode: 'desktop',
+  privacy_mode: false,
+  position: null,
 });
 
 let state = loadJson(CACHE_KEY, {
@@ -16,6 +26,7 @@ let state = loadJson(CACHE_KEY, {
   notifications: [],
 });
 
+let offlineQueue = loadArray(QUEUE_KEY);
 let ctxTaskId = null;
 
 function loadJson(key, fallback) {
@@ -27,12 +38,51 @@ function loadJson(key, fallback) {
   }
 }
 
-function saveState() {
-  localStorage.setItem(CACHE_KEY, JSON.stringify(state));
+function loadArray(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
+
+function saveState() { localStorage.setItem(CACHE_KEY, JSON.stringify(state)); }
+function saveHud() { localStorage.setItem(HUD_KEY, JSON.stringify(hud)); }
+function saveQueue() { localStorage.setItem(QUEUE_KEY, JSON.stringify(offlineQueue)); }
 
 function setBadge(text) {
   document.getElementById('sync-badge').textContent = text;
+}
+
+function applyHudUI() {
+  const alpha = Math.min(0.95, Math.max(0.35, Number(hud.opacity) || 0.80));
+  document.documentElement.style.setProperty('--hud-alpha', String(alpha));
+  document.getElementById('input-opacity').value = String(alpha);
+  document.getElementById('opacity-val').textContent = `${Math.round(alpha * 100)}%`;
+
+  document.getElementById('select-pin').value = hud.pin_mode === 'top' ? 'top' : 'desktop';
+  document.getElementById('btn-pin').classList.toggle('active', hud.pin_mode === 'top');
+
+  const root = document.getElementById('hud');
+  root.classList.toggle('privacy-on', !!hud.privacy_mode);
+  document.getElementById('btn-privacy').classList.toggle('active', !!hud.privacy_mode);
+
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (invoke) {
+    invoke('set_pin_mode', { mode: hud.pin_mode }).catch(() => {});
+  }
+}
+
+async function persistHudRemote(patch) {
+  Object.assign(hud, patch);
+  saveHud();
+  applyHudUI();
+  if (!config.token) return;
+  try {
+    await apiFetch('/hud-settings', { method: 'PATCH', body: JSON.stringify(patch) });
+  } catch {}
 }
 
 async function apiFetch(path, options = {}) {
@@ -46,6 +96,31 @@ async function apiFetch(path, options = {}) {
   return fetch(`${config.apiBase.replace(/\/$/, '')}${path}`, { ...options, headers });
 }
 
+function enqueue(op) {
+  offlineQueue.push(op);
+  saveQueue();
+  setBadge(`Queued (${offlineQueue.length})`);
+}
+
+async function flushOfflineQueue() {
+  if (!offlineQueue.length || !config.token) return;
+  const remaining = [];
+  for (const op of offlineQueue) {
+    try {
+      const res = await apiFetch(op.path, {
+        method: op.method,
+        body: op.body ? JSON.stringify(op.body) : undefined,
+      });
+      if (!res.ok && res.status >= 500) remaining.push(op);
+    } catch {
+      remaining.push(op);
+    }
+  }
+  offlineQueue = remaining;
+  saveQueue();
+  if (!remaining.length) state.etag = '';
+}
+
 async function syncNow() {
   if (!config.token) {
     setBadge('Unpaired');
@@ -53,11 +128,13 @@ async function syncNow() {
     return;
   }
   setBadge('Syncing...');
+  await flushOfflineQueue();
+
   try {
     const headers = state.etag ? { 'If-None-Match': state.etag } : {};
     const res = await apiFetch('/overlay-sync', { method: 'GET', headers });
     if (res.status === 304) {
-      setBadge('Synced (304)');
+      setBadge(offlineQueue.length ? `Queued (${offlineQueue.length})` : 'Synced');
       return;
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -65,86 +142,128 @@ async function syncNow() {
     state.etag = res.headers.get('ETag') || data.etag || '';
     state.tasks = data.tasks || [];
     state.notifications = data.notifications || [];
+    if (data.hud) {
+      hud.opacity = data.hud.opacity ?? hud.opacity;
+      hud.pin_mode = data.hud.pin_mode ?? hud.pin_mode;
+      hud.privacy_mode = !!data.hud.privacy_mode;
+      saveHud();
+      applyHudUI();
+    }
     saveState();
     render();
-    setBadge('Synced');
+    setBadge(offlineQueue.length ? `Queued (${offlineQueue.length})` : 'Synced');
   } catch (err) {
     console.error(err);
-    setBadge('Offline');
+    setBadge(offlineQueue.length ? `Offline (${offlineQueue.length})` : 'Offline');
   }
 }
 
 async function toggleTask(id) {
-  const task = state.tasks.find(t => t.id === id);
+  const task = state.tasks.find(t => String(t.id) === String(id));
   if (!task) return;
   const next = !task.is_done;
   task.is_done = next;
   saveState();
   render();
 
+  if (String(id).startsWith('local-')) return;
   try {
-    await apiFetch(`/tasks/${id}`, {
+    const res = await apiFetch(`/tasks/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ is_done: next }),
     });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     state.etag = '';
     setBadge('Saved');
   } catch {
-    task.is_done = !next;
-    render();
-    setBadge('Retry needed');
+    enqueue({ path: `/tasks/${id}`, method: 'PATCH', body: { is_done: next } });
   }
 }
 
 async function togglePriority(id) {
-  const task = state.tasks.find(t => t.id === id);
+  const task = state.tasks.find(t => String(t.id) === String(id));
   if (!task) return;
   const next = task.priority === 1 ? 0 : 1;
   task.priority = next;
   saveState();
   render();
+
+  if (String(id).startsWith('local-')) return;
   try {
-    await apiFetch(`/tasks/${id}`, {
+    const res = await apiFetch(`/tasks/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ priority: next }),
     });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     state.etag = '';
   } catch {
-    task.priority = next === 1 ? 0 : 1;
-    render();
+    enqueue({ path: `/tasks/${id}`, method: 'PATCH', body: { priority: next } });
+  }
+}
+
+async function moveToTomorrow(id) {
+  const task = state.tasks.find(t => String(t.id) === String(id));
+  if (!task) return;
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  const due = d.toISOString().slice(0, 10);
+  task.due_date = due;
+  saveState();
+  render();
+
+  if (String(id).startsWith('local-')) return;
+  try {
+    const res = await apiFetch(`/tasks/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ due_date: due }),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    state.etag = '';
+    setBadge('Moved');
+  } catch {
+    enqueue({ path: `/tasks/${id}`, method: 'PATCH', body: { due_date: due } });
   }
 }
 
 async function deleteTask(id) {
-  const prev = [...state.tasks];
-  state.tasks = state.tasks.filter(t => t.id !== id);
+  state.tasks = state.tasks.filter(t => String(t.id) !== String(id));
   saveState();
   render();
+
+  if (String(id).startsWith('local-')) return;
   try {
-    await apiFetch(`/tasks/${id}`, { method: 'DELETE' });
+    const res = await apiFetch(`/tasks/${id}`, { method: 'DELETE' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     state.etag = '';
   } catch {
-    state.tasks = prev;
-    render();
+    enqueue({ path: `/tasks/${id}`, method: 'DELETE' });
   }
 }
 
 async function addTask(title) {
-  if (!title.trim()) return;
+  const trimmed = title.trim();
+  if (!trimmed) return;
+  const tempId = 'local-' + Date.now();
+  const tempTask = { id: tempId, title: trimmed, is_done: false, priority: 0, due_date: null };
+  state.tasks.unshift(tempTask);
+  saveState();
+  render();
+
   try {
     const res = await apiFetch('/tasks', {
       method: 'POST',
-      body: JSON.stringify({ title: title.trim() }),
+      body: JSON.stringify({ title: trimmed }),
     });
     if (!res.ok) throw new Error('Failed');
     const data = await res.json();
-    state.tasks.unshift(data.task);
+    const idx = state.tasks.findIndex(t => t.id === tempId);
+    if (idx !== -1 && data.task) state.tasks[idx] = data.task;
     state.etag = '';
     saveState();
     render();
     setBadge('Added');
   } catch {
-    setBadge('Add failed');
+    enqueue({ path: '/tasks', method: 'POST', body: { title: trimmed } });
   }
 }
 
@@ -156,15 +275,19 @@ function render() {
   if (!state.tasks.length) {
     list.innerHTML = `<div style="color:#94a3b8;font-size:12px;padding:12px 4px;">No tasks yet. Add one above or connect EasyFIE.</div>`;
   } else {
-    list.innerHTML = state.tasks.map(t => `
-      <div class="task-item ${t.is_done ? 'done' : ''}" data-id="${t.id}">
-        <div class="task-left">
-          <span class="task-check">${t.is_done ? '✓' : ''}</span>
-          <span class="task-title">${escapeHtml(t.title)}</span>
+    list.innerHTML = state.tasks.map(t => {
+      const due = t.due_date ? `<span class="due-chip">${escapeHtml(String(t.due_date).slice(5, 10))}</span>` : '';
+      const star = t.priority === 1 && !t.is_done ? '<span class="star">★</span>' : '';
+      return `
+        <div class="task-item ${t.is_done ? 'done' : ''}" data-id="${t.id}">
+          <div class="task-left">
+            <span class="task-check">${t.is_done ? '✓' : ''}</span>
+            <span class="task-title">${escapeHtml(t.title)}</span>
+          </div>
+          <div class="task-meta">${due}${star}</div>
         </div>
-        ${t.priority === 1 && !t.is_done ? '<span class="star">★</span>' : ''}
-      </div>
-    `).join('');
+      `;
+    }).join('');
   }
 
   const notifSection = document.getElementById('notif-section');
@@ -194,11 +317,11 @@ document.getElementById('task-list').addEventListener('contextmenu', e => {
   if (!item) return;
   e.preventDefault();
   ctxTaskId = item.dataset.id;
-  const task = state.tasks.find(t => t.id === ctxTaskId);
+  const task = state.tasks.find(t => String(t.id) === String(ctxTaskId));
   document.getElementById('ctx-toggle-label').textContent = task?.is_done ? 'Mark as Pending' : 'Mark as Done';
   const menu = document.getElementById('ctx-menu');
-  menu.style.left = Math.min(e.clientX, window.innerWidth - 165) + 'px';
-  menu.style.top = Math.min(e.clientY, window.innerHeight - 115) + 'px';
+  menu.style.left = Math.min(e.clientX, window.innerWidth - 175) + 'px';
+  menu.style.top = Math.min(e.clientY, window.innerHeight - 145) + 'px';
   menu.classList.remove('hidden');
 });
 
@@ -209,6 +332,7 @@ document.getElementById('ctx-menu').addEventListener('click', e => {
   document.getElementById('ctx-menu').classList.add('hidden');
   if (action === 'toggle') toggleTask(ctxTaskId);
   else if (action === 'priority') togglePriority(ctxTaskId);
+  else if (action === 'tomorrow') moveToTomorrow(ctxTaskId);
   else if (action === 'delete') deleteTask(ctxTaskId);
 });
 
@@ -222,14 +346,31 @@ document.getElementById('add-form').addEventListener('submit', e => {
 });
 
 document.getElementById('btn-sync').addEventListener('click', syncNow);
+document.getElementById('btn-privacy').addEventListener('click', () => {
+  persistHudRemote({ privacy_mode: !hud.privacy_mode });
+});
+document.getElementById('btn-pin').addEventListener('click', () => {
+  persistHudRemote({ pin_mode: hud.pin_mode === 'top' ? 'desktop' : 'top' });
+});
 document.getElementById('btn-settings').addEventListener('click', () => {
   document.getElementById('input-api').value = config.apiBase;
   document.getElementById('input-token').value = config.token;
   document.getElementById('settings-panel').classList.toggle('hidden');
 });
 
+document.getElementById('input-opacity').addEventListener('input', e => {
+  hud.opacity = parseFloat(e.target.value);
+  applyHudUI();
+});
+document.getElementById('input-opacity').addEventListener('change', e => {
+  persistHudRemote({ opacity: parseFloat(e.target.value) });
+});
+document.getElementById('select-pin').addEventListener('change', e => {
+  persistHudRemote({ pin_mode: e.target.value });
+});
+
 document.getElementById('btn-save-settings').addEventListener('click', () => {
-  config.apiBase = document.getElementById('input-api').value.trim() || 'http://easyfie-new.test/api/v1/todo';
+  config.apiBase = document.getElementById('input-api').value.trim() || DEFAULT_API;
   config.token = document.getElementById('input-token').value.trim();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
   document.getElementById('settings-panel').classList.add('hidden');
@@ -243,6 +384,23 @@ document.getElementById('btn-clear-notifs').addEventListener('click', async () =
   render();
   try { await apiFetch('/notifications/read', { method: 'POST' }); } catch {}
 });
+
+// Save window position after dragging
+let posTimer = null;
+document.querySelector('.hud-header').addEventListener('mouseup', () => {
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (!invoke) return;
+  clearTimeout(posTimer);
+  posTimer = setTimeout(async () => {
+    try {
+      const [x, y] = await invoke('get_window_position');
+      hud.position = { x, y };
+      saveHud();
+    } catch {}
+  }, 400);
+});
+
+window.addEventListener('online', () => syncNow());
 
 function handleDeepLink(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return false;
@@ -269,11 +427,14 @@ function handleDeepLink(rawUrl) {
   }
 }
 
-async function initDeepLink() {
+async function initTauriBridge() {
   const tauri = window.__TAURI__;
   if (!tauri) return false;
   let pairedOnBoot = false;
   try {
+    if (hud.position && typeof hud.position.x === 'number' && tauri.core?.invoke) {
+      await tauri.core.invoke('set_window_position', { x: hud.position.x, y: hud.position.y }).catch(() => {});
+    }
     if (tauri.core?.invoke) {
       const pending = await tauri.core.invoke('take_pending_deep_link');
       if (pending) pairedOnBoot = handleDeepLink(pending);
@@ -282,16 +443,24 @@ async function initDeepLink() {
       await tauri.event.listen('easytodo-deep-link', event => {
         if (event?.payload) handleDeepLink(event.payload);
       });
+      await tauri.event.listen('easytodo-quick-add', () => {
+        const inp = document.getElementById('new-task-input');
+        if (inp) { inp.focus(); inp.select(); }
+      });
+      await tauri.event.listen('easytodo-toggle-privacy', () => {
+        persistHudRemote({ privacy_mode: !hud.privacy_mode });
+      });
     }
   } catch (err) {
-    console.error('Deep-link init error:', err);
+    console.error('Tauri bridge init error:', err);
   }
   return pairedOnBoot;
 }
 
 // Boot
+applyHudUI();
 render();
-initDeepLink().then(paired => {
+initTauriBridge().then(paired => {
   if (!paired) syncNow();
 });
 setInterval(syncNow, SYNC_INTERVAL_MS);

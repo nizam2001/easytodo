@@ -4,15 +4,41 @@ use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    Emitter, Manager,
+    Emitter, Manager, PhysicalPosition,
 };
 use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 struct PendingDeepLink(Mutex<Option<String>>);
 
 #[tauri::command]
 fn take_pending_deep_link(state: tauri::State<PendingDeepLink>) -> Option<String> {
     state.0.lock().ok().and_then(|mut guard| guard.take())
+}
+
+#[tauri::command]
+fn set_pin_mode(window: tauri::WebviewWindow, mode: String) -> Result<(), String> {
+    if mode == "top" {
+        let _ = window.set_always_on_bottom(false);
+        window.set_always_on_top(true).map_err(|e| e.to_string())?;
+    } else {
+        let _ = window.set_always_on_top(false);
+        let _ = window.set_always_on_bottom(true);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_window_position(window: tauri::WebviewWindow) -> Result<(i32, i32), String> {
+    let pos = window.outer_position().map_err(|e| e.to_string())?;
+    Ok((pos.x, pos.y))
+}
+
+#[tauri::command]
+fn set_window_position(window: tauri::WebviewWindow, x: i32, y: i32) -> Result<(), String> {
+    window
+        .set_position(PhysicalPosition::new(x, y))
+        .map_err(|e| e.to_string())
 }
 
 fn find_easytodo_url<'a, I>(args: I) -> Option<String>
@@ -49,15 +75,38 @@ fn main() {
             MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
         ))
-        .invoke_handler(tauri::generate_handler![take_pending_deep_link])
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        if let Some(win) = app.get_webview_window("overlay") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                            let _ = app.emit("easytodo-quick-add", ());
+                        }
+                    }
+                })
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![
+            take_pending_deep_link,
+            set_pin_mode,
+            get_window_position,
+            set_window_position
+        ])
         .setup(|app| {
+            let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+            let _ = app.global_shortcut().register(shortcut);
+
             let toggle = MenuItem::with_id(app, "toggle", "Show / Hide Overlay", true, None::<&str>)?;
+            let privacy = MenuItem::with_id(app, "privacy", "Toggle Privacy Mode", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit EasyToDo", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&toggle, &quit])?;
+            let menu = Menu::with_items(app, &[&toggle, &privacy, &quit])?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("EasyFIE To-Do Overlay")
+                .tooltip("EasyFIE To-Do Overlay (Ctrl+Shift+Space)")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "toggle" => {
                         if let Some(win) = app.get_webview_window("overlay") {
@@ -68,6 +117,9 @@ fn main() {
                                 let _ = win.set_focus();
                             }
                         }
+                    }
+                    "privacy" => {
+                        let _ = app.emit("easytodo-toggle-privacy", ());
                     }
                     "quit" => app.exit(0),
                     _ => {}

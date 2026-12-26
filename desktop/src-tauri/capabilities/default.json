@@ -9,8 +9,12 @@
     "core:window:allow-show",
     "core:window:allow-hide",
     "core:window:allow-set-focus",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-set-always-on-bottom",
+    "core:window:allow-set-position",
     "core:event:default",
     "autostart:default",
-    "deep-link:default"
+    "deep-link:default",
+    "global-shortcut:default"
   ]
 }

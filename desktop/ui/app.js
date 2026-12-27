@@ -29,8 +29,10 @@ let state = loadJson(CACHE_KEY, {
 });
 
 let activeHudTab = 'tasks';
-let alertedRoutineKeys = {};
-let activeAlertRoutineId = null;
+let alertedKeys = {};
+let activeAlarm = null;
+let snoozedAlarms = [];
+let alarmRingTimer = null;
 
 let offlineQueue = loadArray(QUEUE_KEY);
 let ctxTaskId = null;
@@ -320,6 +322,7 @@ function render() {
         ? `<a class="source-chip" href="${escapeHtml(t.source_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Chat ↗</a>`
         : '';
       const due = t.due_date ? `<span class="due-chip">${escapeHtml(String(t.due_date).slice(5, 10))}</span>` : '';
+      const time = t.reminder_time ? `<span class="time-chip">⏰${escapeHtml(t.reminder_time)}</span>` : '';
       const star = t.priority === 1 && !t.is_done ? '<span class="star">★</span>' : '';
       return `
         <div class="task-item ${t.is_done ? 'done' : ''}" data-id="${t.id}">
@@ -327,7 +330,7 @@ function render() {
             <span class="task-check">${t.is_done ? '✓' : ''}</span>
             <span class="task-title">${escapeHtml(t.title)}</span>
           </div>
-          <div class="task-meta">${src}${due}${star}</div>
+          <div class="task-meta">${src}${time}${due}${star}</div>
         </div>
       `;
     }).join('');
@@ -539,9 +542,8 @@ async function toggleRoutine(id) {
   saveState();
   render();
 
-  if (activeAlertRoutineId === id && r.is_done_today) {
-    document.getElementById('routine-alert').classList.add('hidden');
-    activeAlertRoutineId = null;
+  if (activeAlarm && activeAlarm.kind === 'routine' && String(activeAlarm.id) === String(id) && r.is_done_today) {
+    stopAlarm();
   }
 
   try {
@@ -562,40 +564,89 @@ async function toggleRoutine(id) {
 function playSoftPing() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-    gain.gain.setValueAtTime(0.08, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.35);
+    [880, 1046].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.18);
+      gain.gain.setValueAtTime(0.09, ctx.currentTime + i * 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.18 + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.18);
+      osc.stop(ctx.currentTime + i * 0.18 + 0.16);
+    });
   } catch {}
 }
 
-function checkRoutineReminders() {
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, '0');
-  const mm = String(now.getMinutes()).padStart(2, '0');
-  const currentHHMM = `${hh}:${mm}`;
-  const todayKey = now.toISOString().slice(0, 10);
+function triggerHHMM(reminderTime, beforeMin) {
+  if (!reminderTime || !reminderTime.includes(':')) return null;
+  const [h, m] = reminderTime.split(':').map(Number);
+  let total = (h * 60 + m) - (Number(beforeMin) || 0);
+  if (total < 0) total += 24 * 60;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
 
-  const due = (state.routines || []).find(r =>
-    r.is_today !== false &&
-    r.reminder_enabled !== false &&
-    !r.is_done_today &&
-    r.reminder_time === currentHHMM &&
-    !alertedRoutineKeys[`${todayKey}:${r.id}`]
-  );
-
-  if (!due) return;
-  alertedRoutineKeys[`${todayKey}:${due.id}`] = true;
-  activeAlertRoutineId = due.id;
-  document.getElementById('routine-alert-text').textContent = `⏰ ${due.reminder_time} — ${due.title}`;
+function fireAlarm(alarm) {
+  activeAlarm = alarm;
+  document.getElementById('routine-alert-text').textContent = alarm.label;
   document.getElementById('routine-alert').classList.remove('hidden');
   playSoftPing();
+  clearInterval(alarmRingTimer);
+  let pulses = 0;
+  alarmRingTimer = setInterval(() => {
+    pulses++;
+    if (pulses >= 3 || !activeAlarm) { clearInterval(alarmRingTimer); return; }
+    playSoftPing();
+  }, 2200);
+}
+
+function stopAlarm() {
+  clearInterval(alarmRingTimer);
+  activeAlarm = null;
+  document.getElementById('routine-alert').classList.add('hidden');
+}
+
+function checkAllAlarms() {
+  const now = new Date();
+  const nowTs = now.getTime();
+  const currentHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const todayKey = now.toISOString().slice(0, 10);
+  const dayShort = ['su', 'mo', 'tu', 'we', 'th', 'fr', 'sa'][now.getDay()];
+
+  const dueSnoozeIdx = snoozedAlarms.findIndex(s => s.fireAt <= nowTs);
+  if (dueSnoozeIdx !== -1) {
+    const s = snoozedAlarms.splice(dueSnoozeIdx, 1)[0];
+    fireAlarm(s.alarm);
+    return;
+  }
+
+  for (const t of (state.tasks || [])) {
+    if (t.is_done || !t.reminder_time) continue;
+    const matchesDate = !t.due_date || t.due_date === todayKey;
+    const matchesRec = t.recurrence === 'daily' || (t.recurrence && t.recurrence.split(',').includes(dayShort));
+    if (!matchesDate && !matchesRec) continue;
+    const fireAt = triggerHHMM(t.reminder_time, t.remind_before_min || 0);
+    const key = `task:${t.id}:${todayKey}:${fireAt}`;
+    if (fireAt === currentHHMM && !alertedKeys[key]) {
+      alertedKeys[key] = true;
+      const pre = t.remind_before_min > 0 ? `(-${t.remind_before_min}m)` : '';
+      fireAlarm({ kind: 'task', id: t.id, label: `⏰ ${t.reminder_time}${pre} — ${t.title}` });
+      return;
+    }
+  }
+
+  for (const r of (state.routines || [])) {
+    if (r.is_today === false || r.reminder_enabled === false || r.is_done_today || !r.reminder_time) continue;
+    const fireAt = triggerHHMM(r.reminder_time, r.remind_before_min ?? 10);
+    const key = `routine:${r.id}:${todayKey}:${fireAt}`;
+    if (fireAt === currentHHMM && !alertedKeys[key]) {
+      alertedKeys[key] = true;
+      const pre = (r.remind_before_min ?? 10) > 0 ? `(-${r.remind_before_min ?? 10}m)` : '';
+      fireAlarm({ kind: 'routine', id: r.id, label: `⏰ ${r.reminder_time}${pre} — ${r.title}` });
+      return;
+    }
+  }
 }
 
 document.getElementById('tab-tasks').addEventListener('click', () => {
@@ -611,12 +662,19 @@ document.getElementById('routine-list').addEventListener('click', e => {
   if (item && item.dataset.routineId) toggleRoutine(item.dataset.routineId);
 });
 document.getElementById('btn-alert-done').addEventListener('click', () => {
-  if (activeAlertRoutineId) toggleRoutine(activeAlertRoutineId);
+  if (!activeAlarm) return;
+  const a = activeAlarm;
+  stopAlarm();
+  if (a.kind === 'task') toggleTask(a.id);
+  else toggleRoutine(a.id);
 });
-document.getElementById('btn-alert-dismiss').addEventListener('click', () => {
-  document.getElementById('routine-alert').classList.add('hidden');
-  activeAlertRoutineId = null;
+document.getElementById('btn-alert-snooze').addEventListener('click', () => {
+  if (!activeAlarm) return;
+  const a = activeAlarm;
+  stopAlarm();
+  snoozedAlarms.push({ alarm: a, fireAt: Date.now() + 5 * 60 * 1000 });
 });
+document.getElementById('btn-alert-dismiss').addEventListener('click', stopAlarm);
 
 // 25-Min Pomodoro Focus Timer
 let pomoSeconds = 25 * 60;
@@ -684,5 +742,5 @@ initTauriBridge().then(paired => {
   if (!paired) syncNow();
 });
 setInterval(syncNow, SYNC_INTERVAL_MS);
-setInterval(checkRoutineReminders, 30 * 1000);
-checkRoutineReminders();
+setInterval(checkAllAlarms, 20 * 1000);
+checkAllAlarms();

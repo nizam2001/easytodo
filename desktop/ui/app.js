@@ -446,6 +446,47 @@ document.getElementById('btn-settings').addEventListener('click', () => {
   document.getElementById('settings-panel').classList.toggle('hidden');
 });
 
+document.getElementById('login-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const email = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-password').value;
+  const errEl = document.getElementById('login-error');
+  const btn = document.getElementById('btn-login-submit');
+  if (!email || !password) return;
+
+  errEl.classList.add('hidden');
+  btn.disabled = true;
+  btn.textContent = 'Signing in...';
+  try {
+    const base = (config.apiBase || DEFAULT_API).replace(/\/$/, '');
+    const res = await fetch(`${base}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ email, password, device: 'EasyToDo Desktop' }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.token) {
+      throw new Error(data.message || 'Invalid email or password.');
+    }
+    config.token = data.token;
+    if (data.api_base) config.apiBase = data.api_base;
+    if (data.user?.name) state.userName = data.user.name;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    document.getElementById('login-password').value = '';
+    document.getElementById('connect-panel').classList.add('hidden');
+    state.etag = '';
+    saveState();
+    applyHudUI();
+    syncNow();
+  } catch (err) {
+    errEl.textContent = err.message || 'Sign in failed. Check connection.';
+    errEl.classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Sign In';
+  }
+});
+
 document.getElementById('btn-oneclick-connect').addEventListener('click', () => {
   const url = 'https://easyfie.com/todo?pair=desktop';
   const invoke = window.__TAURI__?.core?.invoke;
@@ -455,12 +496,6 @@ document.getElementById('btn-oneclick-connect').addEventListener('click', () => 
     window.open(url, '_blank');
   }
   setBadge('Waiting...');
-});
-
-document.getElementById('btn-toggle-manual').addEventListener('click', () => {
-  document.getElementById('input-api').value = config.apiBase || DEFAULT_API;
-  document.getElementById('input-token').value = config.token || '';
-  document.getElementById('manual-pair-box').classList.toggle('hidden');
 });
 
 document.getElementById('toggle-autostart').addEventListener('change', async e => {
@@ -501,16 +536,6 @@ document.getElementById('input-opacity').addEventListener('change', e => {
 });
 document.getElementById('select-pin').addEventListener('change', e => {
   persistHudRemote({ pin_mode: e.target.value });
-});
-
-document.getElementById('btn-save-settings').addEventListener('click', () => {
-  config.apiBase = document.getElementById('input-api').value.trim() || DEFAULT_API;
-  config.token = document.getElementById('input-token').value.trim();
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
-  document.getElementById('connect-panel').classList.add('hidden');
-  document.getElementById('manual-pair-box').classList.add('hidden');
-  state.etag = '';
-  syncNow();
 });
 
 document.getElementById('btn-clear-notifs').addEventListener('click', async () => {

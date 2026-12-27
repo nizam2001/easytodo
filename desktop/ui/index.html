@@ -24,19 +24,16 @@
       </div>
     </header>
 
-    <!-- Unpaired Welcome / 1-Click Connect Card (only shown when not connected) -->
+    <!-- Sign In Card (Direct Email + Password, zero tokens needed) -->
     <section id="connect-panel" class="settings-panel hidden">
-      <div class="connect-title">Connect your EasyFIE account</div>
-      <div class="connect-sub">One click opens EasyFIE in your browser and pairs automatically.</div>
-      <button id="btn-oneclick-connect" class="btn-primary">Connect with EasyFIE</button>
-      <button id="btn-toggle-manual" class="link-btn" style="align-self:center;margin-top:2px;">Or paste pairing token manually</button>
-      <div id="manual-pair-box" class="manual-box hidden">
-        <label class="field-label">EasyFIE API Base URL</label>
-        <input id="input-api" type="url" class="field-input" placeholder="https://easyfie.com/api/v1/todo" />
-        <label class="field-label">Pairing Token</label>
-        <input id="input-token" type="password" class="field-input" placeholder="Paste Sanctum pairing token..." />
-        <button id="btn-save-settings" class="btn-primary">Save & Connect</button>
-      </div>
+      <div class="connect-title">Sign in to EasyFIE</div>
+      <form id="login-form" class="login-form">
+        <input id="login-email" type="email" class="field-input" placeholder="Email address" required autocomplete="email" />
+        <input id="login-password" type="password" class="field-input" placeholder="Password" required autocomplete="current-password" />
+        <div id="login-error" class="login-error hidden"></div>
+        <button id="btn-login-submit" type="submit" class="btn-primary">Sign In</button>
+      </form>
+      <button id="btn-oneclick-connect" class="link-btn" style="align-self:center;margin-top:2px;">Sign in via Browser (Google / 1-Click)</button>
     </section>
 
     <!-- Clean Overlay Settings Drawer (Settings Only!) -->

@@ -16,6 +16,7 @@
       </div>
       <div class="hud-actions">
         <span id="sync-badge" class="sync-badge">Idle</span>
+        <button id="btn-pomo" class="icon-btn" title="25m Focus Timer">⏱</button>
         <button id="btn-privacy" class="icon-btn" title="Privacy Mode (Blur)">👁</button>
         <button id="btn-pin" class="icon-btn" title="Pin Mode: Desktop / Always on Top">📌</button>
         <button id="btn-sync" class="icon-btn" title="Sync now">↻</button>
@@ -66,6 +67,18 @@
       </div>
     </section>
 
+    <!-- 25-Min Pomodoro Focus Timer Bar -->
+    <section id="pomo-bar" class="pomo-bar hidden">
+      <div class="pomo-left">
+        <span id="pomo-time" class="pomo-time">25:00</span>
+        <span id="pomo-label" class="pomo-label">Focus Session</span>
+      </div>
+      <div class="routine-alert-actions">
+        <button id="btn-pomo-toggle" class="alert-btn-primary">Pause</button>
+        <button id="btn-pomo-stop" class="alert-btn-ghost">✕</button>
+      </div>
+    </section>
+
     <!-- Tasks / Daily Routine Switcher -->
     <main class="task-section">
       <div class="section-head">
@@ -92,6 +105,7 @@
   <!-- Custom Right-Click Context Menu -->
   <div id="ctx-menu" class="ctx-menu hidden">
     <button data-action="toggle" id="ctx-toggle-label">Mark as Done</button>
+    <button data-action="focus">Start 25m Focus</button>
     <button data-action="priority">Toggle Priority</button>
     <button data-action="tomorrow">Move to Tomorrow</button>
     <hr />

@@ -402,6 +402,10 @@ document.getElementById('ctx-menu').addEventListener('click', e => {
   const action = btn.dataset.action;
   document.getElementById('ctx-menu').classList.add('hidden');
   if (action === 'toggle') toggleTask(ctxTaskId);
+  else if (action === 'focus') {
+    const t = state.tasks.find(item => String(item.id) === String(ctxTaskId));
+    startPomo(t ? t.title : 'Focus Session');
+  }
   else if (action === 'priority') togglePriority(ctxTaskId);
   else if (action === 'tomorrow') moveToTomorrow(ctxTaskId);
   else if (action === 'delete') deleteTask(ctxTaskId);
@@ -612,6 +616,65 @@ document.getElementById('btn-alert-done').addEventListener('click', () => {
 document.getElementById('btn-alert-dismiss').addEventListener('click', () => {
   document.getElementById('routine-alert').classList.add('hidden');
   activeAlertRoutineId = null;
+});
+
+// 25-Min Pomodoro Focus Timer
+let pomoSeconds = 25 * 60;
+let pomoRunning = false;
+let pomoInterval = null;
+
+function renderPomo() {
+  const m = String(Math.floor(pomoSeconds / 60)).padStart(2, '0');
+  const s = String(pomoSeconds % 60).padStart(2, '0');
+  document.getElementById('pomo-time').textContent = `${m}:${s}`;
+  document.getElementById('btn-pomo-toggle').textContent = pomoRunning ? 'Pause' : 'Resume';
+  document.getElementById('btn-pomo').classList.toggle('active', pomoRunning);
+}
+
+function startPomo(label = 'Deep Focus') {
+  clearInterval(pomoInterval);
+  pomoSeconds = 25 * 60;
+  pomoRunning = true;
+  document.getElementById('pomo-label').textContent = label;
+  document.getElementById('pomo-bar').classList.remove('hidden');
+  renderPomo();
+  pomoInterval = setInterval(() => {
+    if (pomoSeconds > 0) {
+      pomoSeconds--;
+      renderPomo();
+    } else {
+      clearInterval(pomoInterval);
+      pomoRunning = false;
+      renderPomo();
+      playSoftPing();
+      setBadge('Focus Done!');
+    }
+  }, 1000);
+}
+
+document.getElementById('btn-pomo').addEventListener('click', () => {
+  const bar = document.getElementById('pomo-bar');
+  if (bar.classList.contains('hidden')) startPomo('Deep Focus');
+  else bar.classList.add('hidden');
+});
+document.getElementById('btn-pomo-toggle').addEventListener('click', () => {
+  if (pomoRunning) {
+    clearInterval(pomoInterval);
+    pomoRunning = false;
+  } else {
+    pomoRunning = true;
+    pomoInterval = setInterval(() => {
+      if (pomoSeconds > 0) { pomoSeconds--; renderPomo(); }
+      else { clearInterval(pomoInterval); pomoRunning = false; renderPomo(); playSoftPing(); }
+    }, 1000);
+  }
+  renderPomo();
+});
+document.getElementById('btn-pomo-stop').addEventListener('click', () => {
+  clearInterval(pomoInterval);
+  pomoRunning = false;
+  document.getElementById('pomo-bar').classList.add('hidden');
+  document.getElementById('btn-pomo').classList.remove('active');
 });
 
 // Boot

@@ -22,6 +22,7 @@ let hud = loadJson(HUD_KEY, {
 
 let state = loadJson(CACHE_KEY, {
   etag: '',
+  userName: '',
   tasks: [],
   routines: [],
   notifications: [],
@@ -76,6 +77,10 @@ function applyHudUI() {
   const root = document.getElementById('hud');
   root.classList.toggle('privacy-on', !!hud.privacy_mode);
   document.getElementById('btn-privacy').classList.toggle('active', !!hud.privacy_mode);
+  const privChk = document.getElementById('toggle-privacy-setting');
+  if (privChk) privChk.checked = !!hud.privacy_mode;
+  const userEl = document.getElementById('connected-user');
+  if (userEl) userEl.textContent = state.userName ? `Signed in: ${state.userName}` : (config.token ? 'Connected' : 'Not connected');
 
   const invoke = window.__TAURI__?.core?.invoke;
   if (invoke) {
@@ -131,10 +136,12 @@ async function flushOfflineQueue() {
 
 async function syncNow() {
   if (!config.token) {
-    setBadge('Unpaired');
-    document.getElementById('settings-panel').classList.remove('hidden');
+    setBadge('Connect');
+    document.getElementById('connect-panel').classList.remove('hidden');
+    document.getElementById('settings-panel').classList.add('hidden');
     return;
   }
+  document.getElementById('connect-panel').classList.add('hidden');
   setBadge('Syncing...');
   await flushOfflineQueue();
 
@@ -148,6 +155,7 @@ async function syncNow() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     state.etag = res.headers.get('ETag') || data.etag || '';
+    if (data.user?.name) state.userName = data.user.name;
     state.tasks = data.tasks || [];
     state.routines = data.routines || [];
     state.notifications = data.notifications || [];
@@ -431,9 +439,57 @@ document.getElementById('btn-pin').addEventListener('click', () => {
   persistHudRemote({ pin_mode: hud.pin_mode === 'top' ? 'desktop' : 'top' });
 });
 document.getElementById('btn-settings').addEventListener('click', () => {
-  document.getElementById('input-api').value = config.apiBase;
-  document.getElementById('input-token').value = config.token;
+  if (!config.token) {
+    document.getElementById('connect-panel').classList.toggle('hidden');
+    return;
+  }
   document.getElementById('settings-panel').classList.toggle('hidden');
+});
+
+document.getElementById('btn-oneclick-connect').addEventListener('click', () => {
+  const url = 'https://easyfie.com/todo?pair=desktop';
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (invoke) {
+    invoke('open_external_url', { url }).catch(() => window.open(url, '_blank'));
+  } else {
+    window.open(url, '_blank');
+  }
+  setBadge('Waiting...');
+});
+
+document.getElementById('btn-toggle-manual').addEventListener('click', () => {
+  document.getElementById('input-api').value = config.apiBase || DEFAULT_API;
+  document.getElementById('input-token').value = config.token || '';
+  document.getElementById('manual-pair-box').classList.toggle('hidden');
+});
+
+document.getElementById('toggle-autostart').addEventListener('change', async e => {
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (!invoke) return;
+  try {
+    const enabled = await invoke('set_autostart', { enabled: e.target.checked });
+    e.target.checked = !!enabled;
+  } catch {}
+});
+
+document.getElementById('toggle-privacy-setting').addEventListener('change', e => {
+  persistHudRemote({ privacy_mode: !!e.target.checked });
+});
+
+document.getElementById('btn-disconnect').addEventListener('click', () => {
+  config.token = '';
+  state.etag = '';
+  state.userName = '';
+  state.tasks = [];
+  state.routines = [];
+  state.notifications = [];
+  state.widgets = [];
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+  saveState();
+  document.getElementById('settings-panel').classList.add('hidden');
+  document.getElementById('connect-panel').classList.remove('hidden');
+  render();
+  setBadge('Connect');
 });
 
 document.getElementById('input-opacity').addEventListener('input', e => {
@@ -451,7 +507,8 @@ document.getElementById('btn-save-settings').addEventListener('click', () => {
   config.apiBase = document.getElementById('input-api').value.trim() || DEFAULT_API;
   config.token = document.getElementById('input-token').value.trim();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
-  document.getElementById('settings-panel').classList.add('hidden');
+  document.getElementById('connect-panel').classList.add('hidden');
+  document.getElementById('manual-pair-box').classList.add('hidden');
   state.etag = '';
   syncNow();
 });
@@ -494,6 +551,7 @@ function handleDeepLink(rawUrl) {
       config.apiBase = api.trim().replace(/\/$/, '');
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    document.getElementById('connect-panel').classList.add('hidden');
     document.getElementById('settings-panel').classList.add('hidden');
     state.etag = '';
     setBadge('Paired!');
@@ -514,6 +572,10 @@ async function initTauriBridge() {
       await tauri.core.invoke('set_window_position', { x: hud.position.x, y: hud.position.y }).catch(() => {});
     }
     if (tauri.core?.invoke) {
+      const autoOn = await tauri.core.invoke('get_autostart').catch(() => true);
+      const autoChk = document.getElementById('toggle-autostart');
+      if (autoChk) autoChk.checked = !!autoOn;
+
       const pending = await tauri.core.invoke('take_pending_deep_link');
       if (pending) pairedOnBoot = handleDeepLink(pending);
     }

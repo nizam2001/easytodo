@@ -24,12 +24,27 @@
       </div>
     </header>
 
-    <!-- Pairing / HUD Settings Drawer -->
+    <!-- Unpaired Welcome / 1-Click Connect Card (only shown when not connected) -->
+    <section id="connect-panel" class="settings-panel hidden">
+      <div class="connect-title">Connect your EasyFIE account</div>
+      <div class="connect-sub">One click opens EasyFIE in your browser and pairs automatically.</div>
+      <button id="btn-oneclick-connect" class="btn-primary">Connect with EasyFIE</button>
+      <button id="btn-toggle-manual" class="link-btn" style="align-self:center;margin-top:2px;">Or paste pairing token manually</button>
+      <div id="manual-pair-box" class="manual-box hidden">
+        <label class="field-label">EasyFIE API Base URL</label>
+        <input id="input-api" type="url" class="field-input" placeholder="https://easyfie.com/api/v1/todo" />
+        <label class="field-label">Pairing Token</label>
+        <input id="input-token" type="password" class="field-input" placeholder="Paste Sanctum pairing token..." />
+        <button id="btn-save-settings" class="btn-primary">Save & Connect</button>
+      </div>
+    </section>
+
+    <!-- Clean Overlay Settings Drawer (Settings Only!) -->
     <section id="settings-panel" class="settings-panel hidden">
-      <label class="field-label">EasyFIE API Base URL</label>
-      <input id="input-api" type="url" class="field-input" placeholder="https://easyfie.com/api/v1/todo" />
-      <label class="field-label">Pairing Token (from EasyFIE /todo)</label>
-      <input id="input-token" type="password" class="field-input" placeholder="Paste Sanctum pairing token..." />
+      <div class="hud-control-row">
+        <label class="field-label" for="toggle-autostart">Start with Windows</label>
+        <input id="toggle-autostart" type="checkbox" checked class="toggle-check" />
+      </div>
 
       <div class="hud-control-row">
         <label class="field-label" for="input-opacity">Opacity (<span id="opacity-val">80%</span>)</label>
@@ -44,8 +59,14 @@
         </select>
       </div>
 
-      <div class="settings-row">
-        <button id="btn-save-settings" class="btn-primary">Save & Connect</button>
+      <div class="hud-control-row">
+        <label class="field-label" for="toggle-privacy-setting">Privacy Mode (Blur)</label>
+        <input id="toggle-privacy-setting" type="checkbox" class="toggle-check" />
+      </div>
+
+      <div class="settings-footer">
+        <span id="connected-user" class="connected-user">Connected</span>
+        <button id="btn-disconnect" class="link-btn danger-link">Disconnect</button>
       </div>
     </section>
 

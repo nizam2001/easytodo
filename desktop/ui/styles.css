@@ -76,11 +76,22 @@ html, body {
 .icon-btn.active { background: var(--ef-primary-soft); border-color: var(--ef-primary); color: #38d4ca; }
 
 .settings-panel {
-  display: flex; flex-direction: column; gap: 6px;
+  display: flex; flex-direction: column; gap: 8px;
   padding: 10px; border-radius: 10px;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
+.connect-title { font-size: 12.5px; font-weight: 600; color: #fff; }
+.connect-sub { font-size: 11px; color: var(--muted); line-height: 1.4; }
+.manual-box { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08); }
+.toggle-check { width: 16px; height: 16px; accent-color: var(--ef-primary); cursor: pointer; }
+.settings-footer {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08);
+  font-size: 11px;
+}
+.connected-user { color: #38d4ca; font-weight: 500; }
+.danger-link { color: #fb7185 !important; }
 .hud-control-row {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
 }

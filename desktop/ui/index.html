@@ -7,6 +7,15 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- 1-Line Focus Pill Mini-HUD (Compact Mode) -->
+  <div id="focus-pill" class="focus-pill hidden" data-tauri-drag-region>
+    <span class="pill-dot">●</span>
+    <span id="pill-text" class="pill-text" data-tauri-drag-region>All tasks done!</span>
+    <span id="pill-timer" class="pill-timer hidden">25:00</span>
+    <button id="btn-pill-done" class="pill-btn" title="Mark done">✓</button>
+    <button id="btn-pill-expand" class="pill-btn" title="Expand overlay">⤢</button>
+  </div>
+
   <div id="hud" class="hud">
     <!-- Draggable Top Bar -->
     <header class="hud-header" data-tauri-drag-region>
@@ -16,6 +25,7 @@
       </div>
       <div class="hud-actions">
         <span id="sync-badge" class="sync-badge">Idle</span>
+        <button id="btn-compact" class="icon-btn" title="Focus Pill (1-Line Mini Mode)">▁</button>
         <button id="btn-pomo" class="icon-btn" title="25m Focus Timer">⏱</button>
         <button id="btn-privacy" class="icon-btn" title="Privacy Mode (Blur)">👁</button>
         <button id="btn-pin" class="icon-btn" title="Pin Mode: Desktop / Always on Top">📌</button>
@@ -61,17 +71,28 @@
         <input id="toggle-privacy-setting" type="checkbox" class="toggle-check" />
       </div>
 
+      <div class="hud-control-row">
+        <label class="field-label" for="toggle-ghost-setting">Ghost Mode (Ctrl+Shift+G)</label>
+        <input id="toggle-ghost-setting" type="checkbox" class="toggle-check" />
+      </div>
+
       <div class="settings-footer">
         <span id="connected-user" class="connected-user">Connected</span>
         <button id="btn-disconnect" class="link-btn danger-link">Disconnect</button>
       </div>
     </section>
 
-    <!-- Quick Add -->
+    <!-- Quick Add (Supports Magic Input: tomorrow 4pm !high #Work) -->
     <form id="add-form" class="add-form">
-      <input id="new-task-input" type="text" class="add-input" placeholder="+ Quick task (Ctrl+Shift+Space)..." maxlength="255" />
+      <input id="new-task-input" type="text" class="add-input" placeholder="+ Quick task (tomorrow 4pm !high)..." maxlength="255" />
       <button type="submit" class="btn-add">Add</button>
     </form>
+
+    <!-- Smart Overdue Rollover Strip -->
+    <section id="overdue-bar" class="overdue-bar hidden">
+      <span id="overdue-text">0 overdue</span>
+      <button id="btn-rollover" class="alert-btn-primary">Move to Today</button>
+    </section>
 
     <!-- Auto-Update Available Banner -->
     <section id="update-banner" class="update-banner hidden">

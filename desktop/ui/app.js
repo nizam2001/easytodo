@@ -6,7 +6,7 @@ const CACHE_KEY = 'easytodo_cache_v1';
 const QUEUE_KEY = 'easytodo_queue_v1';
 const HUD_KEY = 'easytodo_hud_v1';
 const DEFAULT_API = 'https://easyfie.com/api/v1/todo';
-const APP_VERSION = '0.7.0';
+const APP_VERSION = '0.8.0';
 const SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 let config = loadJson(STORAGE_KEY, {
@@ -259,11 +259,49 @@ async function deleteTask(id) {
   }
 }
 
-async function addTask(title) {
-  const trimmed = title.trim();
+function parseMagicTask(raw) {
+  let text = String(raw || '').trim();
+  let due_date = null, reminder_time = null, priority = 0, tag = 'General';
+  if (/(?:^|\s)!(high|urgent|1)\b/i.test(text)) {
+    priority = 1; text = text.replace(/(?:^|\s)!(high|urgent|1)\b/ig, ' ');
+  }
+  const tagM = text.match(/(?:^|\s)#([A-Za-z][A-Za-z0-9_-]{1,24})\b/);
+  if (tagM) { tag = tagM[1][0].toUpperCase() + tagM[1].slice(1); text = text.replace(tagM[0], ' '); }
+  const t12 = text.match(/(?:^|\s)(\d{1,2})(?::(\d{2}))?\s?(am|pm)\b/i);
+  const t24 = !t12 ? text.match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)\b/) : null;
+  if (t12) {
+    let h = parseInt(t12[1], 10), m = t12[2] ? parseInt(t12[2], 10) : 0;
+    const ap = t12[3].toLowerCase();
+    if (ap === 'pm' && h < 12) h += 12;
+    if (ap === 'am' && h === 12) h = 0;
+    if (h <= 23 && m <= 59) { reminder_time = `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`; text = text.replace(t12[0], ' '); }
+  } else if (t24) {
+    reminder_time = `${String(parseInt(t24[1],10)).padStart(2,'0')}:${t24[2]}`; text = text.replace(t24[0], ' ');
+  }
+  const now = new Date();
+  if (/(?:^|\s)tomorrow\b/i.test(text)) {
+    const d = new Date(now); d.setDate(d.getDate() + 1); due_date = d.toISOString().slice(0, 10);
+    text = text.replace(/(?:^|\s)tomorrow\b/ig, ' ');
+  } else if (/(?:^|\s)today\b/i.test(text)) {
+    due_date = now.toISOString().slice(0, 10); text = text.replace(/(?:^|\s)today\b/ig, ' ');
+  }
+  return { title: text.replace(/\s+/g, ' ').trim() || raw.trim(), due_date, reminder_time, priority, tag };
+}
+
+async function addTask(rawTitle) {
+  const trimmed = rawTitle.trim();
   if (!trimmed) return;
+  const parsed = parseMagicTask(trimmed);
   const tempId = 'local-' + Date.now();
-  const tempTask = { id: tempId, title: trimmed, is_done: false, priority: 0, due_date: null };
+  const payload = {
+    title: parsed.title,
+    priority: parsed.priority,
+    tag: parsed.tag,
+    due_date: parsed.due_date,
+    reminder_time: parsed.reminder_time,
+    remind_before_min: parsed.reminder_time ? 10 : 0,
+  };
+  const tempTask = { id: tempId, ...payload, is_done: false };
   state.tasks.unshift(tempTask);
   saveState();
   render();
@@ -271,7 +309,7 @@ async function addTask(title) {
   try {
     const res = await apiFetch('/tasks', {
       method: 'POST',
-      body: JSON.stringify({ title: trimmed }),
+      body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error('Failed');
     const data = await res.json();
@@ -282,7 +320,7 @@ async function addTask(title) {
     render();
     setBadge('Added');
   } catch {
-    enqueue({ path: '/tasks', method: 'POST', body: { title: trimmed } });
+    enqueue({ path: '/tasks', method: 'POST', body: payload });
   }
 }
 
@@ -391,6 +429,30 @@ function render() {
       <div class="notif-item"><span class="notif-app">${escapeHtml(n.source_app)}:</span> ${escapeHtml(n.title)}</div>
     `).join('');
   }
+
+  // Overdue rollover strip
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const overdue = (state.tasks || []).filter(t => !t.is_done && t.due_date && t.due_date < todayStr);
+  const overdueBar = document.getElementById('overdue-bar');
+  if (overdueBar) {
+    if (overdue.length > 0) {
+      document.getElementById('overdue-text').textContent = `${overdue.length} overdue task${overdue.length > 1 ? 's' : ''}`;
+      overdueBar.classList.remove('hidden');
+    } else {
+      overdueBar.classList.add('hidden');
+    }
+  }
+
+  // Update 1-line Focus Pill content
+  const topTask = (state.tasks || []).find(t => !t.is_done);
+  const pillText = document.getElementById('pill-text');
+  if (pillText) {
+    pillText.textContent = pomoRunning
+      ? (document.getElementById('pomo-label').textContent || 'Focus Session')
+      : (topTask ? topTask.title : 'All tasks completed ✓');
+  }
+  const pillDone = document.getElementById('btn-pill-done');
+  if (pillDone) pillDone.style.display = topTask ? '' : 'none';
 }
 
 function escapeHtml(str) {
@@ -624,6 +686,13 @@ async function initTauriBridge() {
       await tauri.event.listen('easytodo-toggle-privacy', () => {
         persistHudRemote({ privacy_mode: !hud.privacy_mode });
       });
+      await tauri.event.listen('easytodo-ghost-changed', event => {
+        const on = !!event?.payload;
+        document.getElementById('hud').classList.toggle('ghost-on', on);
+        const chk = document.getElementById('toggle-ghost-setting');
+        if (chk) chk.checked = on;
+        setBadge(on ? 'Ghost ON' : 'Synced');
+      });
     }
   } catch (err) {
     console.error('Tauri bridge init error:', err);
@@ -780,9 +849,15 @@ let pomoInterval = null;
 function renderPomo() {
   const m = String(Math.floor(pomoSeconds / 60)).padStart(2, '0');
   const s = String(pomoSeconds % 60).padStart(2, '0');
-  document.getElementById('pomo-time').textContent = `${m}:${s}`;
+  const txt = `${m}:${s}`;
+  document.getElementById('pomo-time').textContent = txt;
   document.getElementById('btn-pomo-toggle').textContent = pomoRunning ? 'Pause' : 'Resume';
   document.getElementById('btn-pomo').classList.toggle('active', pomoRunning);
+  const pillTimer = document.getElementById('pill-timer');
+  if (pillTimer) {
+    pillTimer.textContent = txt;
+    pillTimer.classList.toggle('hidden', !pomoRunning);
+  }
 }
 
 function startPomo(label = 'Deep Focus') {
@@ -829,6 +904,45 @@ document.getElementById('btn-pomo-stop').addEventListener('click', () => {
   pomoRunning = false;
   document.getElementById('pomo-bar').classList.add('hidden');
   document.getElementById('btn-pomo').classList.remove('active');
+});
+
+// Focus Pill (1-Line Compact Mode)
+async function setCompactMode(compact) {
+  document.getElementById('hud').classList.toggle('hidden', compact);
+  document.getElementById('focus-pill').classList.toggle('hidden', !compact);
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (invoke) await invoke('set_compact_mode', { compact }).catch(() => {});
+  render();
+}
+document.getElementById('btn-compact').addEventListener('click', () => setCompactMode(true));
+document.getElementById('btn-pill-expand').addEventListener('click', () => setCompactMode(false));
+document.getElementById('btn-pill-done').addEventListener('click', () => {
+  const topTask = (state.tasks || []).find(t => !t.is_done);
+  if (topTask) toggleTask(topTask.id);
+});
+
+// Ghost Mode (Click-through)
+document.getElementById('toggle-ghost-setting').addEventListener('change', e => {
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (invoke) invoke('set_ghost_mode', { enabled: !!e.target.checked }).catch(() => {});
+});
+
+// Overdue Rollover
+document.getElementById('btn-rollover').addEventListener('click', async () => {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const overdue = (state.tasks || []).filter(t => !t.is_done && t.due_date && t.due_date < todayStr);
+  for (const t of overdue) {
+    t.due_date = todayStr;
+    try {
+      await apiFetch(`/tasks/${t.id}`, { method: 'PATCH', body: JSON.stringify({ due_date: todayStr }) });
+    } catch {
+      enqueue({ path: `/tasks/${t.id}`, method: 'PATCH', body: { due_date: todayStr } });
+    }
+  }
+  state.etag = '';
+  saveState();
+  render();
+  setBadge('Moved!');
 });
 
 // Open external links cleanly in default browser

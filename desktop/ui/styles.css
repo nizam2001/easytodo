@@ -32,6 +32,31 @@ html, body {
   border: 1px solid var(--hud-border);
   transition: background 0.15s ease;
 }
+.hud.ghost-on { border-style: dashed; opacity: 0.72; }
+
+.focus-pill {
+  height: 100%;
+  display: flex; align-items: center; gap: 7px;
+  padding: 6px 10px; border-radius: 999px;
+  background: rgba(8, 20, 26, 0.90);
+  border: 1px solid var(--ef-primary);
+  cursor: move;
+}
+.pill-dot { color: #38d4ca; font-size: 11px; flex-shrink: 0; }
+.pill-text { flex: 1; min-width: 0; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill-timer { font-family: monospace; font-size: 11.5px; font-weight: 700; color: #38d4ca; flex-shrink: 0; }
+.pill-btn {
+  width: 24px; height: 24px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(255,255,255,0.08); color: #fff; font-size: 11px; cursor: pointer; flex-shrink: 0;
+}
+.pill-btn:hover { background: var(--ef-primary); border-color: var(--ef-primary); }
+
+.overdue-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 5px 9px; border-radius: 9px;
+  background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.45);
+  font-size: 11px; color: #fcd34d;
+}
 
 .hud.privacy-on .task-title,
 .hud.privacy-on .notif-item {

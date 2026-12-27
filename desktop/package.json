@@ -1,6 +1,6 @@
 {
   "name": "easytodo-desktop",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "EasyFIE Ultra-Lightweight Transparent Desktop To-Do Overlay (Tauri v2)",
   "scripts": {

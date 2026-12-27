@@ -1,17 +1,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    Emitter, Manager, PhysicalPosition,
+    Emitter, LogicalSize, Manager, PhysicalPosition,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartExt};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 struct PendingDeepLink(Mutex<Option<String>>);
+struct GhostState(AtomicBool);
 
 #[tauri::command]
 fn take_pending_deep_link(state: tauri::State<PendingDeepLink>) -> Option<String> {
@@ -28,6 +30,35 @@ fn set_pin_mode(window: tauri::WebviewWindow, mode: String) -> Result<(), String
         let _ = window.set_always_on_bottom(true);
     }
     Ok(())
+}
+
+#[tauri::command]
+fn set_compact_mode(window: tauri::WebviewWindow, compact: bool) -> Result<(), String> {
+    if compact {
+        window
+            .set_size(LogicalSize::new(340.0, 54.0))
+            .map_err(|e| e.to_string())?;
+    } else {
+        window
+            .set_size(LogicalSize::new(360.0, 520.0))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_ghost_mode(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    state: tauri::State<GhostState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    state.0.store(enabled, Ordering::SeqCst);
+    window
+        .set_ignore_cursor_events(enabled)
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("easytodo-ghost-changed", enabled);
+    Ok(enabled)
 }
 
 #[tauri::command]
@@ -82,11 +113,25 @@ where
         .cloned()
 }
 
+fn toggle_ghost(app: &tauri::AppHandle) {
+    if let Some(state) = app.try_state::<GhostState>() {
+        let next = !state.0.load(Ordering::SeqCst);
+        state.0.store(next, Ordering::SeqCst);
+        if let Some(win) = app.get_webview_window("overlay") {
+            let _ = win.set_ignore_cursor_events(next);
+        }
+        let _ = app.emit("easytodo-ghost-changed", next);
+    }
+}
+
 fn main() {
     let initial_url = std::env::args().find(|arg| arg.starts_with("easytodo://"));
+    let quick_add_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+    let ghost_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyG);
 
     tauri::Builder::default()
         .manage(PendingDeepLink(Mutex::new(initial_url)))
+        .manage(GhostState(AtomicBool::new(false)))
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(url) = find_easytodo_url(argv.iter()) {
                 if let Some(state) = app.try_state::<PendingDeepLink>() {
@@ -109,8 +154,13 @@ fn main() {
         ))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
+                .with_handler(move |app, shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    if *shortcut == ghost_shortcut {
+                        toggle_ghost(app);
+                    } else if *shortcut == quick_add_shortcut {
                         if let Some(win) = app.get_webview_window("overlay") {
                             let _ = win.show();
                             let _ = win.unminimize();
@@ -124,28 +174,29 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             take_pending_deep_link,
             set_pin_mode,
+            set_compact_mode,
+            set_ghost_mode,
             get_window_position,
             set_window_position,
             get_autostart,
             set_autostart,
             open_external_url
         ])
-        .setup(|app| {
-            // Ensure Windows Startup auto-launch is enabled so overlay persists after PC restart
+        .setup(move |app| {
             if !app.autolaunch().is_enabled().unwrap_or(false) {
                 let _ = app.autolaunch().enable();
             }
 
-            // Ensure easytodo:// protocol handler is registered in Windows Registry
             let _ = app.deep_link().register_all();
 
-            let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-            let _ = app.global_shortcut().register(shortcut);
+            let _ = app.global_shortcut().register(quick_add_shortcut);
+            let _ = app.global_shortcut().register(ghost_shortcut);
 
             let toggle = MenuItem::with_id(app, "toggle", "Show / Hide Overlay", true, None::<&str>)?;
+            let ghost = MenuItem::with_id(app, "ghost", "Toggle Ghost Mode (Ctrl+Shift+G)", true, None::<&str>)?;
             let privacy = MenuItem::with_id(app, "privacy", "Toggle Privacy Mode", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit EasyToDo", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&toggle, &privacy, &quit])?;
+            let menu = Menu::with_items(app, &[&toggle, &ghost, &privacy, &quit])?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
@@ -161,6 +212,7 @@ fn main() {
                             }
                         }
                     }
+                    "ghost" => toggle_ghost(app),
                     "privacy" => {
                         let _ = app.emit("easytodo-toggle-privacy", ());
                     }

@@ -140,6 +140,14 @@ html, body {
   text-overflow: ellipsis;
 }
 .widget-chip strong { color: #38d4ca; font-weight: 600; }
+.widget-chip.full { flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.join-chip { color: #fff; background: var(--ef-primary); padding: 1px 6px; border-radius: 5px; text-decoration: none; font-size: 10px; font-weight: 600; flex-shrink: 0; }
+.update-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 9px; border-radius: 9px;
+  background: rgba(0, 161, 155, 0.2); border: 1px solid var(--ef-primary);
+  font-size: 11px; color: #e2e8f0;
+}
 
 .tab-pills { display: flex; gap: 4px; }
 .tab-pill {

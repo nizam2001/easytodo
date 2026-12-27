@@ -6,6 +6,7 @@ const CACHE_KEY = 'easytodo_cache_v1';
 const QUEUE_KEY = 'easytodo_queue_v1';
 const HUD_KEY = 'easytodo_hud_v1';
 const DEFAULT_API = 'https://easyfie.com/api/v1/todo';
+const APP_VERSION = '0.7.0';
 const SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 let config = loadJson(STORAGE_KEY, {
@@ -326,8 +327,9 @@ function render() {
     list.innerHTML = `<div style="color:#94a3b8;font-size:12px;padding:12px 4px;">No tasks yet. Add one above or connect EasyFIE.</div>`;
   } else {
     list.innerHTML = state.tasks.map(t => {
+      const srcLabel = t.source_type === 'ticket' ? 'Ticket ↗' : (t.source_type === 'order' ? 'Order ↗' : 'Chat ↗');
       const src = t.source_url
-        ? `<a class="source-chip" href="${escapeHtml(t.source_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Chat ↗</a>`
+        ? `<a class="source-chip" href="${escapeHtml(t.source_url)}" data-ext-url="${escapeHtml(t.source_url)}">${srcLabel}</a>`
         : '';
       const due = t.due_date ? `<span class="due-chip">${escapeHtml(String(t.due_date).slice(5, 10))}</span>` : '';
       const time = t.reminder_time ? `<span class="time-chip">⏰${escapeHtml(t.reminder_time)}</span>` : '';
@@ -362,6 +364,13 @@ function render() {
         }
         if (w.widget_type === 'currency' && d.rate != null) {
           return `<div class="widget-chip">💱 <strong>${escapeHtml(d.pair)}</strong> ${d.rate}</div>`;
+        }
+        if (w.widget_type === 'calendar') {
+          const evs = d.events || [];
+          return evs.slice(0, 2).map(ev => {
+            const join = ev.join_url ? `<a class="join-chip" href="${escapeHtml(ev.join_url)}" data-ext-url="${escapeHtml(ev.join_url)}">Join ↗</a>` : '';
+            return `<div class="widget-chip full"><span>📅 <strong>${escapeHtml(ev.time)}</strong> ${escapeHtml(ev.title)}</span>${join}</div>`;
+          }).join('');
         }
         if (w.widget_type === 'custom_json' && d.value) {
           return `<div class="widget-chip">📌 <strong>${escapeHtml(d.label || 'Focus')}:</strong> ${escapeHtml(d.value)}</div>`;
@@ -822,6 +831,42 @@ document.getElementById('btn-pomo-stop').addEventListener('click', () => {
   document.getElementById('btn-pomo').classList.remove('active');
 });
 
+// Open external links cleanly in default browser
+document.addEventListener('click', e => {
+  const link = e.target.closest('[data-ext-url]');
+  if (!link) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const url = link.dataset.extUrl;
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (invoke) invoke('open_external_url', { url }).catch(() => window.open(url, '_blank'));
+  else window.open(url, '_blank');
+});
+
+// Check GitHub Releases for newer version (zero-key auto-update prompt)
+let latestReleaseUrl = 'https://github.com/nizam2001/easytodo/releases/latest';
+async function checkForAppUpdate() {
+  try {
+    const res = await fetch('https://api.github.com/repos/nizam2001/easytodo/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (!res.ok) return;
+    const rel = await res.json();
+    const tag = String(rel.tag_name || '').replace(/^v/, '');
+    if (tag && tag !== APP_VERSION) {
+      latestReleaseUrl = rel.html_url || latestReleaseUrl;
+      document.getElementById('update-text').textContent = `Update v${tag} available`;
+      document.getElementById('update-banner').classList.remove('hidden');
+    }
+  } catch {}
+}
+
+document.getElementById('btn-update-download').addEventListener('click', () => {
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (invoke) invoke('open_external_url', { url: latestReleaseUrl }).catch(() => window.open(latestReleaseUrl, '_blank'));
+  else window.open(latestReleaseUrl, '_blank');
+});
+
 // Boot
 applyHudUI();
 render();
@@ -831,3 +876,4 @@ initTauriBridge().then(paired => {
 setInterval(syncNow, SYNC_INTERVAL_MS);
 setInterval(checkAllAlarms, 20 * 1000);
 checkAllAlarms();
+setTimeout(checkForAppUpdate, 4000);

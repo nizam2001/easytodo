@@ -267,7 +267,7 @@ function parseMagicTask(raw) {
   }
   const tagM = text.match(/(?:^|\s)#([A-Za-z][A-Za-z0-9_-]{1,24})\b/);
   if (tagM) { tag = tagM[1][0].toUpperCase() + tagM[1].slice(1); text = text.replace(tagM[0], ' '); }
-  const t12 = text.match(/(?:^|\s)(\d{1,2})(?::(\d{2}))?\s?(am|pm)\b/i);
+  const t12 = text.match(/(?:^|\s)(\d{1,2})(?:[:.\s]([0-5]\d))?\s?(am|pm)\b/i);
   const t24 = !t12 ? text.match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)\b/) : null;
   if (t12) {
     let h = parseInt(t12[1], 10), m = t12[2] ? parseInt(t12[2], 10) : 0;

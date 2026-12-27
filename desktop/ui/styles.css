@@ -128,6 +128,45 @@ html, body {
 }
 .widget-chip strong { color: #38d4ca; font-weight: 600; }
 
+.tab-pills { display: flex; gap: 4px; }
+.tab-pill {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--muted);
+  border-radius: 7px;
+  padding: 3px 9px;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.tab-pill.active {
+  background: var(--ef-primary);
+  border-color: var(--ef-primary);
+  color: #fff;
+}
+
+.routine-alert {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; border-radius: 10px;
+  background: rgba(0, 161, 155, 0.22);
+  border: 1px solid var(--ef-primary);
+  font-size: 11.5px;
+}
+.routine-alert-text { flex: 1; min-width: 0; font-weight: 600; color: #fff; }
+.routine-alert-actions { display: flex; gap: 4px; flex-shrink: 0; }
+.alert-btn-primary {
+  padding: 3px 8px; border-radius: 6px; border: none;
+  background: var(--ef-primary); color: #fff; font-size: 11px; font-weight: 600; cursor: pointer;
+}
+.alert-btn-ghost {
+  padding: 3px 7px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.2);
+  background: transparent; color: #cbd5e1; font-size: 11px; cursor: pointer;
+}
+.streak-chip { font-size: 10px; color: #fbbf24; font-weight: 600; }
+.time-chip { font-size: 10px; color: #38d4ca; font-family: monospace; }
+
 .task-section { flex: 1; display: flex; flex-direction: column; min-height: 0; gap: 6px; }
 .section-head {
   display: flex; justify-content: space-between; align-items: center;

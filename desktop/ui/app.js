@@ -23,9 +23,14 @@ let hud = loadJson(HUD_KEY, {
 let state = loadJson(CACHE_KEY, {
   etag: '',
   tasks: [],
+  routines: [],
   notifications: [],
   widgets: [],
 });
+
+let activeHudTab = 'tasks';
+let alertedRoutineKeys = {};
+let activeAlertRoutineId = null;
 
 let offlineQueue = loadArray(QUEUE_KEY);
 let ctxTaskId = null;
@@ -142,6 +147,7 @@ async function syncNow() {
     const data = await res.json();
     state.etag = res.headers.get('ETag') || data.etag || '';
     state.tasks = data.tasks || [];
+    state.routines = data.routines || [];
     state.notifications = data.notifications || [];
     state.widgets = data.widgets || [];
     if (data.hud) {
@@ -270,8 +276,40 @@ async function addTask(title) {
 }
 
 function render() {
-  const done = state.tasks.filter(t => t.is_done).length;
-  document.getElementById('progress-label').textContent = `${done}/${state.tasks.length}`;
+  const todayRoutines = (state.routines || []).filter(r => r.is_today !== false);
+  if (activeHudTab === 'routine') {
+    const rDone = todayRoutines.filter(r => r.is_done_today).length;
+    document.getElementById('progress-label').textContent = `${rDone}/${todayRoutines.length}`;
+  } else {
+    const done = state.tasks.filter(t => t.is_done).length;
+    document.getElementById('progress-label').textContent = `${done}/${state.tasks.length}`;
+  }
+
+  document.getElementById('tab-tasks').classList.toggle('active', activeHudTab === 'tasks');
+  document.getElementById('tab-routine').classList.toggle('active', activeHudTab === 'routine');
+  document.getElementById('task-list').classList.toggle('hidden', activeHudTab !== 'tasks');
+  document.getElementById('routine-list').classList.toggle('hidden', activeHudTab !== 'routine');
+
+  const routineList = document.getElementById('routine-list');
+  if (routineList) {
+    if (!todayRoutines.length) {
+      routineList.innerHTML = `<div style="color:#94a3b8;font-size:12px;padding:12px 4px;">No daily routines yet. Enable a Starter Pack in EasyFIE /todo.</div>`;
+    } else {
+      routineList.innerHTML = todayRoutines.map(r => {
+        const time = r.reminder_time ? `<span class="time-chip">${escapeHtml(r.reminder_time)}</span>` : '';
+        const streak = r.current_streak > 0 ? `<span class="streak-chip">🔥${r.current_streak}d</span>` : '';
+        return `
+          <div class="task-item ${r.is_done_today ? 'done' : ''}" data-routine-id="${r.id}">
+            <div class="task-left">
+              <span class="task-check">${r.is_done_today ? '✓' : ''}</span>
+              <span class="task-title">${escapeHtml(r.title)}</span>
+            </div>
+            <div class="task-meta">${time}${streak}</div>
+          </div>
+        `;
+      }).join('');
+    }
+  }
 
   const list = document.getElementById('task-list');
   if (!state.tasks.length) {
@@ -490,6 +528,92 @@ async function initTauriBridge() {
   return pairedOnBoot;
 }
 
+async function toggleRoutine(id) {
+  const r = (state.routines || []).find(item => String(item.id) === String(id));
+  if (!r) return;
+  r.is_done_today = !r.is_done_today;
+  saveState();
+  render();
+
+  if (activeAlertRoutineId === id && r.is_done_today) {
+    document.getElementById('routine-alert').classList.add('hidden');
+    activeAlertRoutineId = null;
+  }
+
+  try {
+    const res = await apiFetch(`/routines/${id}/toggle`, { method: 'POST' });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.routine) Object.assign(r, data.routine);
+      state.etag = '';
+      saveState();
+      render();
+      setBadge('Saved');
+    }
+  } catch {
+    enqueue({ path: `/routines/${id}/toggle`, method: 'POST' });
+  }
+}
+
+function playSoftPing() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.35);
+  } catch {}
+}
+
+function checkRoutineReminders() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const currentHHMM = `${hh}:${mm}`;
+  const todayKey = now.toISOString().slice(0, 10);
+
+  const due = (state.routines || []).find(r =>
+    r.is_today !== false &&
+    r.reminder_enabled !== false &&
+    !r.is_done_today &&
+    r.reminder_time === currentHHMM &&
+    !alertedRoutineKeys[`${todayKey}:${r.id}`]
+  );
+
+  if (!due) return;
+  alertedRoutineKeys[`${todayKey}:${due.id}`] = true;
+  activeAlertRoutineId = due.id;
+  document.getElementById('routine-alert-text').textContent = `⏰ ${due.reminder_time} — ${due.title}`;
+  document.getElementById('routine-alert').classList.remove('hidden');
+  playSoftPing();
+}
+
+document.getElementById('tab-tasks').addEventListener('click', () => {
+  activeHudTab = 'tasks';
+  render();
+});
+document.getElementById('tab-routine').addEventListener('click', () => {
+  activeHudTab = 'routine';
+  render();
+});
+document.getElementById('routine-list').addEventListener('click', e => {
+  const item = e.target.closest('.task-item');
+  if (item && item.dataset.routineId) toggleRoutine(item.dataset.routineId);
+});
+document.getElementById('btn-alert-done').addEventListener('click', () => {
+  if (activeAlertRoutineId) toggleRoutine(activeAlertRoutineId);
+});
+document.getElementById('btn-alert-dismiss').addEventListener('click', () => {
+  document.getElementById('routine-alert').classList.add('hidden');
+  activeAlertRoutineId = null;
+});
+
 // Boot
 applyHudUI();
 render();
@@ -497,3 +621,5 @@ initTauriBridge().then(paired => {
   if (!paired) syncNow();
 });
 setInterval(syncNow, SYNC_INTERVAL_MS);
+setInterval(checkRoutineReminders, 30 * 1000);
+checkRoutineReminders();
